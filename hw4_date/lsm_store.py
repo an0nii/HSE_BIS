@@ -10,9 +10,6 @@ from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 
 from pyroaring import BitMap
 
-# Основано на реализации из lsmTree/main.py и lsmTree/compaction.py
-
-
 def _ensure_dir(path: str) -> None:
 	os.makedirs(path, exist_ok=True)
 
@@ -309,11 +306,12 @@ class MemTableTreap:
 
 
 class LSMTree:
-	def __init__(self, dir_path: str, memtable_max: int = 1000):
+	def __init__(self, dir_path: str, memtable_max: int = 1000, compact_threshold: int = 4):
 		self.dir_path = dir_path
 		_ensure_dir(dir_path)
 		self.memtable = MemTableTreap()
 		self.memtable_max = memtable_max
+		self.compact_threshold = max(2, compact_threshold)
 		self.sstables: List[SSTable] = []
 		self._next_id = 1
 		self._load_existing()
@@ -350,9 +348,14 @@ class LSMTree:
 		sst = SSTable.build(self.dir_path, table_id, self.memtable.items())
 		self.sstables.insert(0, sst)
 		self.memtable.clear()
+		if len(self.sstables) >= self.compact_threshold:
+			self._compact_without_flush()
 
 	def compact(self) -> None:
 		self.flush()
+		self._compact_without_flush()
+
+	def _compact_without_flush(self) -> None:
 		if len(self.sstables) < 2:
 			return
 		new_id = self._next_id
@@ -438,16 +441,15 @@ def _merge_sorted_iters(
 				values = [chosen_value]
 				values.extend(d_value for _, _, d_value, _ in dupes)
 				chosen_value = merge_values(chosen_key, values)
-			else:
-				for d_key, d_idx, d_value, d_it in dupes:
-					if d_idx < chosen_idx:
-						chosen_idx = d_idx
-						chosen_value = d_value
-					try:
-						n_key, n_value = next(d_it)
-						heapq.heappush(heap, (n_key, d_idx, n_value, d_it))
-					except StopIteration:
-						pass
+			for d_key, d_idx, d_value, d_it in dupes:
+				if merge_values is None and d_idx < chosen_idx:
+					chosen_idx = d_idx
+					chosen_value = d_value
+				try:
+					n_key, n_value = next(d_it)
+					heapq.heappush(heap, (n_key, d_idx, n_value, d_it))
+				except StopIteration:
+					pass
 
 		yield chosen_key, chosen_value
 

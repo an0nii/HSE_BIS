@@ -86,23 +86,23 @@ class PrefixWildcardIndex:
 			return []
 		parts = pattern.split("*")
 		grams: Set[str] = set()
+
+		def add_windows(s: str) -> None:
+			if len(s) < k:
+				return
+			for i in range(len(s) - k + 1):
+				grams.add(s[i : i + k])
+
 		if not pattern.startswith("*") and parts[0]:
-			for g in self._kgrams(f"{parts[0]}", k):
-				grams.add(g)
+			add_windows(f"${parts[0]}")
 		for mid in parts[1:-1]:
 			if mid:
-				if len(mid) < k:
-					continue
-				for i in range(len(mid) - k + 1):
-					grams.add(mid[i : i + k])
+				add_windows(mid)
 		if not pattern.endswith("*") and parts[-1]:
-			for g in self._kgrams(f"{parts[-1]}", k):
-				grams.add(g)
+			add_windows(f"{parts[-1]}$")
 		if not grams and pattern:
 			for part in parts:
-				if len(part) >= k:
-					for i in range(len(part) - k + 1):
-						grams.add(part[i : i + k])
+				add_windows(part)
 		return sorted(grams)
 
 	def _normalize_pattern(self, pattern: str) -> str:
